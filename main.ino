@@ -10,7 +10,7 @@
 bool robot_state = false;
 
 #define MAXSPEED 90
-int MAX_OUTPUT = 30;
+int MAX_OUTPUT = 40;
 #define SensorCount 8
 
 //Motor Config
@@ -26,14 +26,18 @@ const uint8_t sensorPins[SensorCount] = {5, 8, 25, 26, 15, 12, 14, 13};
 uint16_t sensorValues[SensorCount];
 
 //PID values
-double KP = 0.01;
-double KD = 0.19;
-double KI = 0.0005;
+double KP = 0.015;
+double KD = 0.425;
+double KI = 0.00005;
+
+//Edge-Cases Values
+int edge_case_1 = 20;
+int edge_case_2 = 30;
 
 unsigned long startTime = 0;
-unsigned long accelerationTime = 1500; 
+unsigned long accelerationTime = 2000; 
 
-int baseSpeed = 0, setBaseSpeed = 30;
+int baseSpeed = 0, setBaseSpeed = 40;
 double line_position = 0;
 double lastError = 0;
 double integral = 0;
@@ -41,7 +45,7 @@ double error = 0, error1 = 0, error2 = 0, error3 = 0, error4 = 0, error5 = 0, er
 
 double calculateError() {
   line_position = qtr.readLineBlack(sensorValues); // 0 (left) -> 7000 (right)
-  error = 4250 - line_position;
+  error = 4000 - line_position;
   error6 = error5;
   error5 = error4;
   error4 = error3;
@@ -173,13 +177,14 @@ void loop() {
         right = -turnPower;
     }*/
     if (line_position <= 1000) { //1500 if robot reacts to late, 800 or smaller if robot reacts to early (left tight turn) (preferable for the motors values to be simetrical)
-      left = -30;
-      right = 40;
+      left = -edge_case_1;
+      right = edge_case_2;
     } 
     else if (line_position >= 6000) { //5500 if robot reacts to late, 6200 or higher if robot reacts to early (right tight turn) (preferable for the motors values to be simetrical)
-      left = 40;
-      right = -30;
+      left = edge_case_2;
+      right = -edge_case_1;
     }
+
     motors.setM1speed(left);
     motors.setM2speed(right);
 
@@ -191,9 +196,11 @@ void loop() {
     }    
     
   } else {
+
     motors.setM1speed(0);
     motors.setM2speed(0);
     startTime = 0;
+
   }
 
   delay(5);
