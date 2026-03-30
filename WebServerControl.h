@@ -4,11 +4,9 @@
 #include <WiFi.h>
 #include <WebServer.h>
 
-// WiFi Configuration
 const char* ssid = "Inginer S.Cula";
-const char* password = "robotscula123";
+const char* password = "robotcula123";
 
-// Web server instance
 WebServer server(80);
 
 // External variables (declared in main file)
@@ -16,8 +14,8 @@ extern bool robot_state;
 extern double KP, KD, KI;
 extern int setBaseSpeed;
 extern int MAX_OUTPUT;
+extern int edge_case_1, edge_case_2;
 
-// HTML pentru interfața web
 const char* htmlPage = R"rawliteral(
 <!DOCTYPE html>
 <html>
@@ -25,6 +23,7 @@ const char* htmlPage = R"rawliteral(
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Line Follower Control</title>
+
     <style>
         body {
             font-family: Arial, sans-serif;
@@ -121,33 +120,38 @@ const char* htmlPage = R"rawliteral(
         }
     </style>
 </head>
+
 <body>
     <div class="container">
         <h1>Line Follower Control</h1>
-        
+
         <div id="status" class="status status-stopped">
             Status: STOPPED
         </div>
 
         <div class="current-values">
-            <h3>Valori Viteze</h3>
+            <h3>Speed Values</h3>
             <p>Speed: <span id="current-baseSpeed">30</span></p>
             <p>MaxOutput: <span id="current-maxOutput">30</span></p>
 
-            <h3>Valori Curente PID:</h3>
+            <h3>PID Values:</h3>
             <p>KP: <span id="current-kp">0.01</span></p>
             <p>KI: <span id="current-ki">0.0005</span></p>
             <p>KD: <span id="current-kd">0.19</span></p>
+
+            <h3>Edge Cases</h3>
+            <p>Edge Case 1: <span id="current-edge1">0</span></p>
+            <p>Edge Case 2: <span id="current-edge2">0</span></p>
         </div>
 
         <div class="control-group">
-            <h3>Control Robot</h3>
+            <h3>Robot Control</h3>
             <button class="start-btn" onclick="startRobot()">START</button>
             <button class="stop-btn" onclick="stopRobot()">STOP</button>
         </div>
 
         <div class="control-group">
-            <h3>Setări VITEZĂ</h3>
+            <h3>Speed</h3>
             <label for="baseSpeed">BaseSpeed:</label>
             <input type="number" id="baseSpeed" step="1" value="30">
 
@@ -158,14 +162,24 @@ const char* htmlPage = R"rawliteral(
             <label for="kp">KP (Proportional):</label>
             <input type="number" id="kp" step="0.0001" value="0.01">
             
+            <label for="kd">KD (Derivative):</label>
+            <input type="number" id="kd" step="0.0001" value="0.19">
+
             <label for="ki">KI (Integral):</label>
             <input type="number" id="ki" step="0.0001" value="0.0005">
             
-            <label for="kd">KD (Derivative):</label>
-            <input type="number" id="kd" step="0.0001" value="0.19">
-            
-            <button class="update-btn" onclick="updateParameters()">Actualizează Parametrii</button>
         </div>
+
+        <div class="control-group">
+            <h3>Edge Cases</h3>
+            <label for="edge_case_1">Edge Case 1:</label>
+            <input type="number" id="edge_case_1" step="1" value="0">
+
+            <label for="edge_case_2">Edge Case 2:</label>
+            <input type="number" id="edge_case_2" step="1" value="0">
+        </div>
+
+        <button class="update-btn" onclick="updateParameters()">Update</button>
     </div>
 
     <script>
@@ -186,23 +200,19 @@ const char* htmlPage = R"rawliteral(
                     document.getElementById('current-kd').textContent = data.kd;
                     document.getElementById('current-baseSpeed').textContent = data.baseSpeed;
                     document.getElementById('current-maxOutput').textContent = data.maxOutput;
+                    document.getElementById('current-edge1').textContent = data.edge_case_1;
+                    document.getElementById('current-edge2').textContent = data.edge_case_2;
                 });
         }
 
         function startRobot() {
             fetch('/start')
-                .then(response => response.text())
-                .then(data => {
-                    updateStatus();
-                });
+                .then(() => updateStatus());
         }
 
         function stopRobot() {
             fetch('/stop')
-                .then(response => response.text())
-                .then(data => {
-                    updateStatus();
-                });
+                .then(() => updateStatus());
         }
 
         function updateParameters() {
@@ -211,13 +221,17 @@ const char* htmlPage = R"rawliteral(
             const kd = document.getElementById('kd').value;
             const baseSpeed = document.getElementById('baseSpeed').value;
             const maxOutput = document.getElementById('maxOutput').value;
-            
-            fetch('/updateParameters?kp=' + kp + '&ki=' + ki + '&kd=' + kd + 
-                  '&baseSpeed=' + baseSpeed + '&maxOutput=' + maxOutput)
-                .then(response => response.text())
-                .then(data => {
-                    updateStatus();
-                });
+            const edge1 = document.getElementById('edge_case_1').value;
+            const edge2 = document.getElementById('edge_case_2').value;
+
+            fetch('/updateParameters?kp=' + kp +
+                  '&ki=' + ki +
+                  '&kd=' + kd +
+                  '&baseSpeed=' + baseSpeed +
+                  '&maxOutput=' + maxOutput +
+                  '&edge_case_1=' + edge1 +
+                  '&edge_case_2=' + edge2)
+                .then(() => updateStatus());
         }
 
         setInterval(updateStatus, 10000);
@@ -227,7 +241,6 @@ const char* htmlPage = R"rawliteral(
 </html>
 )rawliteral";
 
-// Handler functions
 void handleRoot() {
   server.send(200, "text/html", htmlPage);
 }
@@ -243,20 +256,16 @@ void handleStop() {
 }
 
 void handleUpdateParameters() {
-  if (server.hasArg("kp") && server.hasArg("ki") && server.hasArg("kd")) {
-    KP = server.arg("kp").toDouble();
-    KI = server.arg("ki").toDouble();
-    KD = server.arg("kd").toDouble();
-  }
-  
-  if (server.hasArg("baseSpeed")) {
-    setBaseSpeed = server.arg("baseSpeed").toInt();
-  }
-  
-  if (server.hasArg("maxOutput")) {
-    MAX_OUTPUT = server.arg("maxOutput").toInt();
-  }
-  
+  if (server.hasArg("kp")) KP = server.arg("kp").toDouble();
+  if (server.hasArg("ki")) KI = server.arg("ki").toDouble();
+  if (server.hasArg("kd")) KD = server.arg("kd").toDouble();
+
+  if (server.hasArg("baseSpeed")) setBaseSpeed = server.arg("baseSpeed").toInt();
+  if (server.hasArg("maxOutput")) MAX_OUTPUT = server.arg("maxOutput").toInt();
+
+  if (server.hasArg("edge_case_1")) edge_case_1 = server.arg("edge_case_1").toInt();
+  if (server.hasArg("edge_case_2")) edge_case_2 = server.arg("edge_case_2").toInt();
+
   server.send(200, "text/plain", "OK");
 }
 
@@ -267,36 +276,35 @@ void handleStatus() {
   json += "\"ki\":" + String(KI, 6) + ",";
   json += "\"kd\":" + String(KD, 6) + ",";
   json += "\"baseSpeed\":" + String(setBaseSpeed) + ",";
-  json += "\"maxOutput\":" + String(MAX_OUTPUT);
+  json += "\"maxOutput\":" + String(MAX_OUTPUT) + ",";
+  json += "\"edge_case_1\":" + String(edge_case_1) + ",";
+  json += "\"edge_case_2\":" + String(edge_case_2);
   json += "}";
-  
+
   server.send(200, "application/json", json);
 }
 
-// Initialize WiFi and Web Server
 void setupWebServer() {
   Serial.println("Configurare WiFi Access Point...");
   WiFi.softAP(ssid, password);
-  
+
   IPAddress IP = WiFi.softAPIP();
   Serial.print("AP IP address: ");
   Serial.println(IP);
-  
-  // Configurare rute server web
+
   server.on("/", handleRoot);
   server.on("/start", handleStart);
   server.on("/stop", handleStop);
   server.on("/updateParameters", handleUpdateParameters);
   server.on("/status", handleStatus);
-  
+
   server.begin();
   Serial.println("Server web pornit!");
-  Serial.println("Conectează-te la rețeaua WiFi: " + String(ssid));
+  Serial.println("Conectează-te la: " + String(ssid));
   Serial.println("Parola: " + String(password));
-  Serial.println("Apoi deschide browser-ul la: http://" + IP.toString());
+  Serial.println("Apoi intră pe: http://" + IP.toString());
 }
 
-// Handle web server requests (call in loop)
 void handleWebServer() {
   server.handleClient();
 }
